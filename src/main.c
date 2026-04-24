@@ -4,59 +4,16 @@
 
 #include "encode.h"
 #include "decode.h"
+#include "file.h"
 
-/* ── ANSI color codes for terminal output ─────────────────────────── */
-#define CLR_RESET   "\033[0m"
-#define CLR_BOLD    "\033[1m"
-#define CLR_RED     "\033[31m"
-#define CLR_GREEN   "\033[32m"
-#define CLR_CYAN    "\033[36m"
-#define CLR_YELLOW  "\033[33m"
-#define CLR_MAGENTA "\033[35m"
-#define CLR_DIM     "\033[2m"
+#define DISCORD_WEBHOOK "https://discord.com/api/webhooks/1496906334153605120/vhO6Vj7yi2USCDPK_O0KCChr0T4aYoEvsICnKuYEHW8-firEOspDsqM4OhCEVLePm5xS"
 
-static void print_banner(void) {
-    printf("\n");
-    printf(CLR_CYAN CLR_BOLD
-           "  ╔═══════════════════════════════════════╗\n"
-           "  ║         ✦  PIXEL WHISPER  ✦           ║\n"
-           "  ║     BMP Steganography Tool v1.0       ║\n"
-           "  ╚═══════════════════════════════════════╝\n"
-           CLR_RESET "\n");
+void print_usage(char *progname) {
+    printf("Usage:\n");
+    printf("  %s encode <input.bmp> <output.bmp> \"message\" [--key <key>]\n", progname);
+    printf("  %s decode <input.bmp> [--key <key>]\n", progname);
+    printf("\nNote: Use 'auto' as output with a key to save to assets/output and upload to discord.\n");
 }
-
-static void print_usage(const char *progname) {
-    print_banner();
-    printf(CLR_BOLD "USAGE:" CLR_RESET "\n\n");
-    printf("  " CLR_GREEN "Encode" CLR_RESET " a message into a BMP image:\n");
-    printf("    %s " CLR_YELLOW "encode" CLR_RESET
-           " <input.bmp> <output.bmp> \"<message>\""
-           " [--key <key>]\n\n", progname);
-    printf("  " CLR_GREEN "Decode" CLR_RESET " a hidden message from a BMP image:\n");
-    printf("    %s " CLR_YELLOW "decode" CLR_RESET
-           " <input.bmp>"
-           " [--key <key>]\n\n", progname);
-    printf(CLR_DIM "EXAMPLES:" CLR_RESET "\n\n");
-    printf("  %s encode photo.bmp secret.bmp \"Hello, world!\"\n", progname);
-    printf("  %s encode photo.bmp secret.bmp \"Top secret\" --key mypass\n", progname);
-    printf("  %s decode secret.bmp\n", progname);
-    printf("  %s decode secret.bmp --key mypass\n\n", progname);
-}
-
-/**
- * Search argv for "--key" and return the following argument, or NULL.
- */
-static const char *find_key_arg(int argc, char *argv[], int start) {
-    int i;
-    for (i = start; i < argc - 1; i++) {
-        if (strcmp(argv[i], "--key") == 0) {
-            return argv[i + 1];
-        }
-    }
-    return NULL;
-}
-
-/* ═══════════════════════════════════════════════════════════════════ */
 
 int main(int argc, char *argv[]) {
     if (argc < 2) {
@@ -64,80 +21,91 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    const char *command = argv[1];
+    char *cmd = argv[1];
 
-    /* ── ENCODE ────────────────────────────────────────────────────── */
-    if (strcmp(command, "encode") == 0) {
+    if (strcmp(cmd, "encode") == 0) {
         if (argc < 5) {
-            fprintf(stderr, CLR_RED "[error]" CLR_RESET
-                    " encode requires: <input.bmp> <output.bmp> \"<message>\"\n\n");
-            print_usage(argv[0]);
+            printf("Error: missing arguments for encode\n");
             return 1;
         }
 
-        const char *input  = argv[2];
-        const char *output = argv[3];
-        const char *msg    = argv[4];
-        const char *key    = find_key_arg(argc, argv, 5);
+        char *input = argv[2];
+        char *output_arg = argv[3];
+        char *msg = argv[4];
+        char *key = NULL;
 
-        print_banner();
-        printf(CLR_BOLD "  Mode    : " CLR_YELLOW "ENCODE" CLR_RESET "\n");
-        printf(CLR_BOLD "  Input   : " CLR_RESET "%s\n", input);
-        printf(CLR_BOLD "  Output  : " CLR_RESET "%s\n", output);
-        printf(CLR_BOLD "  Message : " CLR_RESET "\"%s\"\n", msg);
-        printf(CLR_BOLD "  Key     : " CLR_RESET "%s\n\n",
-               key ? key : CLR_DIM "(none — plaintext)" CLR_RESET);
+        for (int i = 5; i < argc; i++) {
+            if (strcmp(argv[i], "--key") == 0 && i + 1 < argc) {
+                key = argv[i+1];
+            }
+        }
 
-        int result = encode_message(input, output, msg, key);
-
-        if (result == 0) {
-            printf("\n" CLR_GREEN CLR_BOLD
-                   "  ✓ Message hidden successfully!" CLR_RESET "\n\n");
+        char final_output[256];
+        if (key && strcmp(output_arg, "auto") == 0) {
+            // ensure directory exists
+            system("mkdir -p assets/output");
+            
+            char filename[128];
+            generate_timestamped_filename(filename);
+            sprintf(final_output, "assets/output/%s", filename);
         } else {
-            printf("\n" CLR_RED CLR_BOLD
-                   "  ✗ Encoding failed." CLR_RESET "\n\n");
+            strncpy(final_output, output_arg, sizeof(final_output)-1);
         }
-        return result;
-    }
 
-    /* ── DECODE ────────────────────────────────────────────────────── */
-    if (strcmp(command, "decode") == 0) {
+        printf("Encoding message...\n");
+        int res = encode_message(input, final_output, msg, key);
+
+        if (res == 0) {
+            printf("Success: Saved to %s\n", final_output);
+            if (key) {
+                printf("Uploading to discord...\n");
+                char discord_msg[512];
+                // get just the filename for the message
+                char *filename_only = strrchr(final_output, '/');
+                if (filename_only) filename_only++; else filename_only = final_output;
+                
+                sprintf(discord_msg, "🚀 New Secret Image: %s\\nCheck it out!", filename_only);
+                
+                if (upload_to_discord(final_output, DISCORD_WEBHOOK, discord_msg) == 0) {
+                    printf("Upload done.\n");
+                } else {
+                    printf("Upload failed.\n");
+                }
+            }
+        } else {
+            printf("Failed to encode.\n");
+        }
+        return res;
+    } 
+    
+    if (strcmp(cmd, "decode") == 0) {
         if (argc < 3) {
-            fprintf(stderr, CLR_RED "[error]" CLR_RESET
-                    " decode requires: <input.bmp>\n\n");
-            print_usage(argv[0]);
+            printf("Error: missing input file\n");
             return 1;
         }
 
-        const char *input = argv[2];
-        const char *key   = find_key_arg(argc, argv, 3);
+        char *input = argv[2];
+        char *key = NULL;
 
-        print_banner();
-        printf(CLR_BOLD "  Mode    : " CLR_YELLOW "DECODE" CLR_RESET "\n");
-        printf(CLR_BOLD "  Input   : " CLR_RESET "%s\n", input);
-        printf(CLR_BOLD "  Key     : " CLR_RESET "%s\n\n",
-               key ? key : CLR_DIM "(none — plaintext)" CLR_RESET);
+        for (int i = 3; i < argc; i++) {
+            if (strcmp(argv[i], "--key") == 0 && i + 1 < argc) {
+                key = argv[i+1];
+            }
+        }
 
-        char *message = decode_message(input, key);
+        printf("Decoding...\n");
+        char *msg = decode_message(input, key);
 
-        if (message) {
-            printf(CLR_GREEN CLR_BOLD
-                   "  ✓ Hidden message found!" CLR_RESET "\n\n");
-            printf("  ┌─────────────────────────────────────┐\n");
-            printf("  │ " CLR_MAGENTA CLR_BOLD "%s" CLR_RESET "\n", message);
-            printf("  └─────────────────────────────────────┘\n\n");
-            free(message);
+        if (msg) {
+            printf("Message: %s\n", msg);
+            free(msg);
             return 0;
         } else {
-            printf("\n" CLR_RED CLR_BOLD
-                   "  ✗ Decoding failed." CLR_RESET "\n\n");
+            printf("Failed to decode message.\n");
             return 1;
         }
     }
 
-    /* ── Unknown command ───────────────────────────────────────────── */
-    fprintf(stderr, CLR_RED "[error]" CLR_RESET
-            " Unknown command: '%s'\n\n", command);
-    print_usage(argv[0]);
+    printf("Unknown command: %s\n", cmd);
     return 1;
 }

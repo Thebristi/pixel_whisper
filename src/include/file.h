@@ -11,4 +11,15 @@ long file_size(const char *path);
  */
 int file_exists(const char *path);
 
+/**
+ * Generates a filename in the format YYYY-MM-DD_Day.bmp
+ * Buffer must be at least 64 bytes.
+ */
+void generate_timestamped_filename(char *buffer);
+
+/**
+ * Uploads a file to Discord using a webhook URL with a custom message.
+ */
+int upload_to_discord(const char *file_path, const char *webhook_url, const char *message);
+
 #endif /* FILE_H */
